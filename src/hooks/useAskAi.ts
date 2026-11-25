@@ -189,7 +189,7 @@ export default function useAskAi() {
         loading.value = false
         success.value = true
         parseStream(streamReader, reqResult => {
-          result.value = pangu.spacing(reqResult.text)
+          result.value = pangu.spacingText(reqResult.text)
           done.value = reqResult.done
           previousCommand.value = command
           if (done.value) {
