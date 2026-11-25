@@ -13,7 +13,7 @@
     <div ref="elementOpenDropMenu" :class="$style['options-wrap']">
       <ul v-if="showOptions" :class="$style['select-options']">
         <li
-          v-for="key in SERVER_NAME"
+          v-for="key in options"
           :key="key"
           :class="$style['select-option']"
           @click="onOptionChange(key)"
@@ -47,6 +47,11 @@ const props = defineProps({
     type: String,
     default: SERVER_NAME.OPENAI_OFFICIAL,
   },
+  /** Server names to offer, in order */
+  options: {
+    type: Array,
+    default: () => Object.values(SERVER_NAME),
+  },
 })
 
 const emits = defineEmits(['update:modelValue', 'change'])
@@ -74,8 +79,8 @@ const onOptionChange = value => {
 
 const currentLogo = computed(() => {
   if (props.modelValue === SERVER_NAME.OPENAI_OFFICIAL) return IconLogoOpenai
-  if (props.modelValue === SERVER_NAME.OPENAI_PROXY) return IconLogoOpenaiProxy
-  return IconLogoMicrosoft
+  if (props.modelValue === SERVER_NAME.AZURE_PROXY) return IconLogoMicrosoft
+  return IconLogoOpenaiProxy
 })
 </script>
 

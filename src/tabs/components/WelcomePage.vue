@@ -48,6 +48,7 @@ import useStore from '@/stores/store'
 import useUserStore from '@/stores/user'
 import IconLogoAndText from '@/components/icon/IconLogoAndText.vue'
 import {API_ORIGINS, OPENAI_BASE_URL, SERVER_NAME, WEBPILOT_OPENAI} from '@/config'
+import {OPENAI_DEFAULT_MODEL, isProvider} from '@/providers'
 
 import StepTwo from './StepTwo.vue'
 import StepThree from './StepThree.vue'
@@ -69,10 +70,16 @@ const authInfo = ref({
   serverName: SERVER_NAME.OPENAI_OFFICIAL,
   openAIOfficialForm: {
     apiKey: storeConfig.config.authKey,
+    model: storeConfig.config.openaiModel || OPENAI_DEFAULT_MODEL,
   },
   openAiProxyForm: {
     apiKey: storeConfig.config.authKey,
     apiHost: storeConfig.config.selfHostUrl,
+    model: storeConfig.config.openaiModel || OPENAI_DEFAULT_MODEL,
+  },
+  providerForm: {
+    apiKey: '',
+    model: '',
   },
   azureProxyForm: {
     apiKey: storeConfig.config.authKey,
@@ -147,13 +154,18 @@ const buttonDisabled = computed(() => {
   const {serverName} = authInfo.value
 
   if (serverName === SERVER_NAME.OPENAI_OFFICIAL) {
-    const {apiKey} = authInfo.value.openAIOfficialForm
-    return !apiKey || apiKey === ''
+    const {apiKey, model} = authInfo.value.openAIOfficialForm
+    return !apiKey || !model
   }
 
   if (serverName === SERVER_NAME.OPENAI_PROXY) {
-    const {apiKey, apiHost} = authInfo.value.openAiProxyForm
-    return !apiKey || apiKey === '' || !apiHost || apiHost === ''
+    const {apiKey, apiHost, model} = authInfo.value.openAiProxyForm
+    return !apiKey || !apiHost || !model
+  }
+
+  if (isProvider(serverName)) {
+    const {apiKey, model} = authInfo.value.providerForm
+    return !apiKey || !model
   }
 
   if (serverName === SERVER_NAME.AZURE_PROXY) {
@@ -183,18 +195,26 @@ const saveForm = async () => {
       info.authKey = openAIOfficialForm.apiKey
       info.url = OPENAI_BASE_URL
       info.apiOrigin = API_ORIGINS.OPENAI
+      info.providerModel = openAIOfficialForm.model.trim()
     } else if (serverName === SERVER_NAME.OPENAI_PROXY) {
       // OpenAIProxy
       const {openAiProxyForm} = authInfo.value
       info.authKey = openAiProxyForm.apiKey
       info.url = openAiProxyForm.apiHost
       info.apiOrigin = API_ORIGINS.OPENAI_PROXY
+      info.providerModel = openAiProxyForm.model.trim()
     } else if (serverName === SERVER_NAME.AZURE_PROXY) {
       // Azure API
       const {azureProxyForm} = authInfo.value
       info.authKey = azureProxyForm.apiKey
       info.url = `https://${azureProxyForm.apiHost}.openai.azure.com/openai/deployments/${azureProxyForm.deploymentID}/chat/completions?api-version=${azureProxyForm.apiVersion}`
       info.apiOrigin = API_ORIGINS.AZURE
+    } else if (isProvider(serverName)) {
+      const {providerForm} = authInfo.value
+      info.authKey = providerForm.apiKey.trim()
+      info.apiOrigin = API_ORIGINS.PROVIDER
+      info.providerId = serverName
+      info.providerModel = providerForm.model.trim()
     } else {
       throw new Error('api not match')
     }
@@ -210,6 +230,13 @@ const saveForm = async () => {
       data.apiOrigin = info.apiOrigin
       data.authKey = info.authKey
       data.selfHostUrl = info.url
+      if (info.apiOrigin === API_ORIGINS.PROVIDER) {
+        data.selfHostUrl = ''
+        data.providerId = info.providerId
+        data.providerModel = info.providerModel
+      } else if (info.apiOrigin !== API_ORIGINS.AZURE) {
+        data.openaiModel = info.providerModel
+      }
       if (serverName === SERVER_NAME.AZURE_PROXY) {
         const {azureProxyForm} = authInfo.value
         data.selfHostUrl = azureProxyForm.apiHost

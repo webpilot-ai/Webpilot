@@ -57,6 +57,14 @@
             :class="stepTwo.gap"
             placeholder="API key from OpenAI"
           />
+          <WebpilotInput
+            v-model="openAIOfficialForm.model"
+            :class="stepTwo.gap"
+            placeholder="Model ID"
+          />
+          <p :class="stepTwo['model-hint']">
+            Model IDs: <a :href="OPENAI_MODELS_URL" target="_blank">OpenAI model list</a>
+          </p>
 
           <article :class="[stepTwo.guide]">
             <SettingAlert :class="stepTwo['guide-content']" title="How">
@@ -81,6 +89,15 @@
             :class="stepTwo.gap"
             placeholder="OPENAI_API_HOST"
           />
+          <WebpilotInput
+            v-model="openAiProxyForm.model"
+            :class="stepTwo.gap"
+            placeholder="Model ID"
+          />
+          <p :class="stepTwo['model-hint']">
+            Use a model your server offers, for example from the
+            <a :href="OPENAI_MODELS_URL" target="_blank">OpenAI model list</a>
+          </p>
         </template>
 
         <template v-else-if="serverName === SERVER_NAME.AZURE_PROXY">
@@ -104,6 +121,45 @@
             :class="stepTwo.gap"
             placeholder="DEPLOYMENT_ID"
           />
+          <p :class="stepTwo['model-hint']">
+            The deployment decides the model. Available models:
+            <a :href="AZURE_MODELS_URL" target="_blank">Azure OpenAI model list</a>
+          </p>
+        </template>
+
+        <template v-else-if="currentProvider">
+          <WebpilotInput
+            v-model="providerForm.apiKey"
+            :class="stepTwo.gap"
+            :placeholder="`API key from ${currentProvider.name}`"
+            @blur="loadProviderModels"
+          />
+          <WebpilotInput
+            v-model="providerForm.model"
+            :class="stepTwo.gap"
+            :placeholder="providerModels.length ? 'Model (pick or type)' : 'Model ID'"
+            list="webpilot-welcome-provider-models"
+            @focus="loadProviderModels"
+          />
+          <datalist id="webpilot-welcome-provider-models">
+            <option v-for="model in providerModels" :key="model" :value="model" />
+          </datalist>
+          <p :class="stepTwo['model-hint']">
+            Model IDs:
+            <a :href="currentProvider.modelsURL" target="_blank"
+              >{{ currentProvider.name }} model list</a
+            >
+          </p>
+
+          <article :class="[stepTwo.guide]">
+            <SettingAlert :class="stepTwo['guide-content']" title="How">
+              <template #desc>
+                Create a key at
+                <a :href="currentProvider.keyURL" target="_blank">{{ currentProvider.name }}</a
+                >. After you enter it, the model field lists the models your key can use.
+              </template>
+            </SettingAlert>
+          </article>
         </template>
       </section>
       <div v-if="isWarning" :class="stepTwo['warn-txt']">
@@ -117,10 +173,12 @@
 </template>
 
 <script setup>
-import {ref, watch} from 'vue'
+import {computed, ref, watch} from 'vue'
 
 // import useStore from '@/stores/store'
 import {SERVER_NAME} from '@/config'
+import {AZURE_MODELS_URL, OPENAI_DEFAULT_MODEL, OPENAI_MODELS_URL, PROVIDERS} from '@/providers'
+import {listProviderModels} from '@/io'
 import {$gettext} from '@/utils/i18n'
 import ImageFreePlan from '@/components/image/ImageFreePlan.vue'
 import SettingAlert from '@/options/components/SettingAlert.vue'
@@ -172,8 +230,32 @@ const selectedOption = ref(
   props.modelValue.selectedOption === DEFAULT_SERVICE ? DEFAULT_SERVICE : CUSTOM_SERVICE
 )
 const serverName = ref(props.modelValue.serverName || SERVER_NAME.OPENAI_OFFICIAL)
-const openAIOfficialForm = ref(props.modelValue.openAIOfficialForm || {apiKey: ''})
-const openAiProxyForm = ref(props.modelValue.openAiProxyForm || {apiKey: '', apiHost: ''})
+const openAIOfficialForm = ref(
+  props.modelValue.openAIOfficialForm || {apiKey: '', model: OPENAI_DEFAULT_MODEL}
+)
+const openAiProxyForm = ref(
+  props.modelValue.openAiProxyForm || {apiKey: '', apiHost: '', model: OPENAI_DEFAULT_MODEL}
+)
+const providerForm = ref(props.modelValue.providerForm || {apiKey: '', model: ''})
+const providerModels = ref([])
+
+const currentProvider = computed(() => PROVIDERS[serverName.value] || null)
+
+let loadedModelsFor = ''
+const loadProviderModels = async () => {
+  const providerId = serverName.value
+  const {apiKey} = providerForm.value
+  const cacheKey = `${providerId}:${apiKey}`
+  if (!currentProvider.value || !apiKey || loadedModelsFor === cacheKey) return
+
+  loadedModelsFor = cacheKey
+  try {
+    const models = await listProviderModels({providerId, authKey: apiKey})
+    if (serverName.value === providerId) providerModels.value = models.sort()
+  } catch (e) {
+    loadedModelsFor = ''
+  }
+}
 const azureProxyForm = ref(
   props.modelValue.azureProxyForm || {apiKey: '', apiHost: '', apiVersion: '', deploymentID: ''}
 )
@@ -183,48 +265,32 @@ const handleOptionChange = event => {
   selectedOption.value = value
 }
 
-watch(selectedOption, (newValue, oldValue) => {
-  if (newValue !== oldValue) emits('onRefresh')
+/** Send the whole form state at once so separate updates never overwrite each other */
+const emitState = () =>
   emits('update:modelValue', {
     ...props.modelValue,
-    selectedOption: newValue,
+    selectedOption: selectedOption.value,
+    serverName: serverName.value,
+    openAIOfficialForm: openAIOfficialForm.value,
+    openAiProxyForm: openAiProxyForm.value,
+    azureProxyForm: azureProxyForm.value,
+    providerForm: providerForm.value,
   })
+
+watch(selectedOption, (newValue, oldValue) => {
+  if (newValue !== oldValue) emits('onRefresh')
 })
 watch(serverName, (newValue, oldValue) => {
   if (newValue !== oldValue) emits('onRefresh')
-  emits('update:modelValue', {
-    ...props.modelValue,
-    serverName: newValue,
-  })
+  if (PROVIDERS[newValue]) {
+    // Each provider starts with an empty key and its default model
+    providerForm.value = {apiKey: '', model: PROVIDERS[newValue].defaultModel}
+    providerModels.value = []
+  }
 })
 watch(
-  openAIOfficialForm,
-  newValue => {
-    emits('update:modelValue', {
-      ...props.modelValue,
-      openAIOfficialForm: newValue,
-    })
-  },
-  {deep: true}
-)
-watch(
-  openAiProxyForm,
-  newValue => {
-    emits('update:modelValue', {
-      ...props.modelValue,
-      openAiProxyForm: newValue,
-    })
-  },
-  {deep: true}
-)
-watch(
-  azureProxyForm,
-  newValue => {
-    emits('update:modelValue', {
-      ...props.modelValue,
-      azureProxyForm: newValue,
-    })
-  },
+  [selectedOption, serverName, openAIOfficialForm, openAiProxyForm, azureProxyForm, providerForm],
+  emitState,
   {deep: true}
 )
 </script>
@@ -337,6 +403,19 @@ watch(
 
   .guide-content {
     text-align: left;
+  }
+
+  .model-hint {
+    width: 360px;
+    margin: 6px auto 0;
+    color: #929497;
+    font-size: 12px;
+    text-align: left;
+
+    a {
+      color: inherit;
+      text-decoration: underline;
+    }
   }
 }
 

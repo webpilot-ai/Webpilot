@@ -4,7 +4,7 @@ import pangu from 'pangu'
 
 import useStore from '@/stores/store'
 import {WEBPILOT_OPENAI, WEBPILOT_CONFIG_STORAGE_KEY, API_ORIGINS} from '@/config'
-import {askOpenAI, parseStream} from '@/io'
+import {askOpenAI, askProvider, parseStream} from '@/io'
 
 import {$gettext} from '@/utils/i18n'
 
@@ -136,6 +136,8 @@ export default function useAskAi() {
     url = null,
     isAskPage = true,
     apiOrigin = null,
+    providerId = null,
+    providerModel = null,
   } = {}) => {
     const previousAnswer = result.value
 
@@ -152,7 +154,7 @@ export default function useAskAi() {
     loading.value = true
     generating.value = true
 
-    const model = {
+    let model = {
       ...toRaw(currentConfig.model),
     }
     if (isAskPage) {
@@ -178,17 +180,37 @@ export default function useAskAi() {
       }
     }
 
-    return askOpenAI({
-      authKey: authKey || storeAuthKey,
-      model,
-      message,
-      baseURL: url || storeHostUrl,
-      apiOrigin: currentApiOrigin,
-    })
-      .then(streamReader => {
+    // A model chosen on the options page for OpenAI / OpenAI-compatible servers.
+    // Newer models reject the legacy sampling parameters, so send only the model.
+    const openaiModel =
+      currentApiOrigin === API_ORIGINS.OPENAI || currentApiOrigin === API_ORIGINS.OPENAI_PROXY
+        ? providerModel || currentConfig.openaiModel
+        : null
+    if (openaiModel) {
+      model = {model: openaiModel}
+    }
+
+    const request =
+      currentApiOrigin === API_ORIGINS.PROVIDER
+        ? askProvider({
+            providerId: providerId || currentConfig.providerId,
+            authKey: authKey || storeAuthKey,
+            model: providerModel || currentConfig.providerModel,
+            message,
+          })
+        : askOpenAI({
+            authKey: authKey || storeAuthKey,
+            model,
+            message,
+            baseURL: url || storeHostUrl,
+            apiOrigin: currentApiOrigin,
+          }).then(streamReader => ({parse: onUpdate => parseStream(streamReader, onUpdate)}))
+
+    return request
+      .then(stream => {
         loading.value = false
         success.value = true
-        parseStream(streamReader, reqResult => {
+        stream.parse(reqResult => {
           result.value = pangu.spacingText(reqResult.text)
           done.value = reqResult.done
           previousCommand.value = command
@@ -236,11 +258,13 @@ export default function useAskAi() {
 
           if (err?.response?.data?.error?.message) {
             // eslint-disable-next-line
-            errorMsg = `OpenAI: ${err.response.data.error.message}`
+            errorMsg = err.response.data.error.message
             // TODO: add toast
           }
 
-          errorMessage.value = `OpenAI: ${errorMsg}`
+          // Provider errors already name the provider
+          errorMessage.value =
+            currentApiOrigin === API_ORIGINS.PROVIDER ? errorMsg : `OpenAI: ${errorMsg}`
         }
 
         throw err

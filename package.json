@@ -25,6 +25,7 @@
     "*.{json,md}": "prettier --cache --write"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.12.0",
     "@mozilla/readability": "^0.6.0",
     "@plasmohq/messaging": "^0.7.2",
     "@plasmohq/storage": "^1.15.0",

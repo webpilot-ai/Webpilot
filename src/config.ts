@@ -1,4 +1,5 @@
 import {$gettext} from './utils/i18n'
+import {PROVIDERS} from './providers'
 // import {getOS} from './utils/index'
 // const customShortcut = getOS() === 'Mac OS' ? ['Meta', '`'] : ['Control', '`']
 
@@ -123,18 +124,25 @@ export const API_ORIGINS = {
   OPENAI_PROXY: 'OpenAIProxy',
   /** Azure server */
   AZURE: 'azure',
+  /** A provider from PROVIDERS, chosen by config.providerId */
+  PROVIDER: 'provider',
 }
 
+const PROVIDER_SERVER_NAMES = Object.fromEntries(Object.keys(PROVIDERS).map(key => [key, key]))
+
+/** Server choices in display order; provider keys match PROVIDERS */
 export const SERVER_NAME = {
   OPENAI_OFFICIAL: 'OPENAI_OFFICIAL',
+  ...PROVIDER_SERVER_NAMES,
   OPENAI_PROXY: 'OPENAI_PROXY',
   AZURE_PROXY: 'AZURE_PROXY',
 }
 
 export const SERVER_TYPE = {
   [SERVER_NAME.OPENAI_OFFICIAL]: 'OpenAI Official',
-  [SERVER_NAME.OPENAI_PROXY]: 'OpenAI Proxy',
-  [SERVER_NAME.AZURE_PROXY]: 'Azure Proxy',
+  ...Object.fromEntries(Object.entries(PROVIDERS).map(([key, provider]) => [key, provider.name])),
+  [SERVER_NAME.OPENAI_PROXY]: 'OpenAI Compatible / Proxy',
+  [SERVER_NAME.AZURE_PROXY]: 'Azure OpenAI',
 }
 
 export const OPTIONS_PAGE_TAB_NAME = {
