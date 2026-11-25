@@ -1,4 +1,3 @@
-import {sendToContentScript} from '@plasmohq/messaging'
 import {Storage} from '@plasmohq/storage'
 
 import {MESSAGING_EVENT, WEBPILOT_CONFIG_STORAGE_KEY} from '@/config'
@@ -37,11 +36,14 @@ chrome.tabs.onActivated.addListener(({tabId}) => {
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   swtichPopup(changeInfo.url)
 
+  if (changeInfo.status !== 'complete') return
+
   const reloadTabId = await storage.get('RELOAD_TAB_ID')
-  if (reloadTabId && changeInfo.status === 'complete') {
-    openWidget()
-    storage.remove('RELOAD_TAB_ID')
-  }
+  if (reloadTabId !== tabId) return
+
+  await storage.remove('RELOAD_TAB_ID')
+  // The content script mounts asynchronously after load, so keep trying for a while
+  openWidget(tabId, AFTER_RELOAD_RETRY_MS).catch(() => {})
 })
 
 // const openPopup = () => {
@@ -49,10 +51,25 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
 //   window.postMessage('OPEN_POPUP', origin)
 // }
 
-const openWidget = async () => {
-  await sendToContentScript({
-    name: MESSAGING_EVENT.SHOW_POPUP,
-  })
+const CLICK_RETRY_MS = 1500
+const AFTER_RELOAD_RETRY_MS = 15000
+const RETRY_INTERVAL_MS = 300
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Ask the tab's content script to show the widget, retrying until it is reachable or time runs out. */
+const openWidget = async (tabId, retryMs = 0) => {
+  const deadline = Date.now() + retryMs
+
+  for (;;) {
+    try {
+      await chrome.tabs.sendMessage(tabId, {name: MESSAGING_EVENT.SHOW_POPUP})
+      return
+    } catch (error) {
+      if (Date.now() >= deadline) throw error
+      await sleep(RETRY_INTERVAL_MS)
+    }
+  }
 }
 
 const popupHandler = async tab => {
@@ -79,8 +96,10 @@ const popupHandler = async tab => {
     chrome.tabs.create({url: signURL})
   } else {
     try {
-      await openWidget()
+      // The page may still be loading its content script
+      await openWidget(tab.id, CLICK_RETRY_MS)
     } catch (error) {
+      // No content script in this tab (opened before the extension was installed or reloaded)
       await storage.set('RELOAD_TAB_ID', tab.id)
       chrome.tabs.reload(tab.id)
     }
